@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Progress Tracker</title>
+<style>
+:root{--bg:#fff;--soft:#f6f7f9;--line:#e5e7eb;--text:#1f2937;--mute:#6b7280;--pri:#1d4ed8;--ok:#15803d;--okbg:#ecfdf3;--warn:#b45309;--warnbg:#fffbeb;--bad:#b91c1c;--badbg:#fef2f2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{border-bottom:1px solid var(--line);padding:18px 28px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+h1{font-size:19px;margin:0;font-weight:650}.sub{color:var(--mute);font-size:13px}
+main{max-width:1180px;margin:0 auto;padding:24px 28px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:#fff;border:1px solid var(--line);border-radius:6px;padding:7px 13px;cursor:pointer}
+button:hover{background:var(--soft)}button.p{background:var(--pri);border-color:var(--pri);color:#fff}button.p:hover{background:#1e40af}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+input,select,textarea{border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:#fff}
+.week{display:flex;align-items:center;gap:8px}.week b{min-width:190px;text-align:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.st{border:1px solid var(--line);border-radius:8px;padding:12px 16px}.st b{display:block;font-size:24px;font-weight:650}.st span{color:var(--mute);font-size:13px}
+.note{background:var(--soft);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--mute);margin-bottom:18px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:860px}th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:var(--soft);font-weight:600;font-size:13px;color:var(--mute)}tr:last-child td{border-bottom:0}
+.name{cursor:pointer;color:var(--pri);font-weight:500}.name:hover{text-decoration:underline}
+.tag{padding:2px 9px;border-radius:99px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.t-ok{background:var(--okbg);color:var(--ok)}.t-late{background:var(--warnbg);color:var(--warn)}.t-miss{background:var(--badbg);color:var(--bad)}.t-pend{background:var(--soft);color:var(--mute)}
+.sc{width:64px}.rm{width:100%;min-width:150px}
+.mini{padding:4px 9px;font-size:13px}
+.empty{padding:50px 20px;text-align:center;color:var(--mute)}
+dialog{border:1px solid var(--line);border-radius:10px;padding:0;width:min(640px,94vw);max-height:88vh}dialog::backdrop{background:rgba(17,24,39,.35)}
+.dh{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.dh h2{margin:0;font-size:17px}
+.db{padding:18px 20px;overflow:auto;max-height:70vh}.db textarea{width:100%;height:200px}
+.prog{height:8px;background:var(--soft);border-radius:9px;overflow:hidden;margin:6px 0 16px}.prog i{display:block;height:100%;background:var(--pri)}
+@media(max-width:640px){header,main{padding-left:14px;padding-right:14px}}
+</style></head><body>
+<header><div><h1>Project Progress Tracker</h1><div class="sub">Project work: Monday &amp; Tuesday &nbsp;|&nbsp; Submission deadline: Wednesday</div></div>
+<div class="bar" style="margin:0"><button id="addBtn">Add students</button><button id="setBtn">AI settings</button><button id="csvBtn">Export CSV</button><button id="bkBtn">Backup</button><button id="rsBtn">Restore</button><input type="file" id="rsFile" accept=".json" hidden></div></header>
+<main>
+<div class="bar"><div class="week"><button id="prev" aria-label="Previous week">&lt;</button><b id="wl"></b><button id="next" aria-label="Next week">&gt;</button><button id="today">This week</button><button class="p" id="aiAll">AI assess all</button><span class="sub" id="aiMsg"></span></div>
+<input id="q" type="search" placeholder="Search name or reg. no" style="margin-left:auto"><select id="f"><option value="">All status</option><option>Pending</option><option>On time</option><option>Late</option><option>Missing</option></select></div>
+<div class="stats" id="stats"></div>
+<div class="note">Upload each student's PDF or image for the selected week, enter the score out of 10, and click a student's name to see their full weekly history. AI mark gives a suggested score and remark, which you can edit. Data is saved in this browser; use Backup regularly.</div>
+<div class="tw"><table><thead><tr><th>Reg. no</th><th>Student</th><th>Status</th><th>Submitted on</th><th>File</th><th>Score /10</th><th>Remarks</th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+<dialog id="dlg"><div class="dh"><h2 id="dt"></h2><button id="dx">Close</button></div><div class="db" id="dbody"></div></dialog>
+<input type="file" id="up" accept=".pdf,image/*" hidden>
+<script>
+const $=s=>document.querySelector(s);
+let S=JSON.parse(localStorage.getItem("ppt")||'{"students":[],"rec":{}}');
+const save=()=>localStorage.setItem("ppt",JSON.stringify(S));
+// file storage (IndexedDB)
+const db=new Promise((res,rej)=>{const r=indexedDB.open("ppt-files",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const idb=async(m,k,v)=>{const d=await db;return new Promise((res,rej)=>{const s=d.transaction("f",m==="get"?"readonly":"readwrite").objectStore("f");const r=m==="get"?s.get(k):m==="put"?s.put(v,k):s.delete(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})};
+// dates
+const iso=d=>{const z=new Date(d);z.setMinutes(z.getMinutes()-z.getTimezoneOffset());return z.toISOString().slice(0,10)};
+const monday=d=>{const x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
+const add=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const fmt=d=>new Date(d+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+let wk=iso(monday(new Date()));
+const wed=w=>iso(add(new Date(w+"T12:00"),2));
+const key=(id,w)=>id+"|"+w;
+function status(id,w){const r=S.rec[key(id,w)];
+ if(r&&r.file)return r.date<=wed(w)?"On time":"Late";
+ return iso(new Date())>wed(w)?"Missing":"Pending"}
+const cls={"On time":"t-ok",Late:"t-late",Missing:"t-miss",Pending:"t-pend"};
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function render(){
+ $("#wl").textContent=fmt(wk)+" – "+fmt(iso(add(new Date(wk+"T12:00"),2)));
+ const q=$("#q").value.toLowerCase(),f=$("#f").value;
+ const all=S.students.map(s=>({s,st:status(s.id,wk)}));
+ const c=k=>all.filter(x=>x.st===k).length;
+ const sc=S.students.map(s=>S.rec[key(s.id,wk)]?.score).filter(v=>v!==""&&v!=null&&!isNaN(v)).map(Number);
+ $("#stats").innerHTML=[["Students",S.students.length],["On time",c("On time")],["Late",c("Late")],["Not submitted",c("Pending")+c("Missing")],["Average score",sc.length?(sc.reduce((a,b)=>a+b,0)/sc.length).toFixed(1):"–"]].map(([l,v])=>`<div class="st"><b>${v}</b><span>${l}</span></div>`).join("");
+ const list=all.filter(x=>(!f||x.st===f)&&(!q||(x.s.name+x.s.reg).toLowerCase().includes(q)));
+ $("#rows").innerHTML=list.length?list.map(({s,st})=>{const r=S.rec[key(s.id,wk)]||{};return `<tr>
+ <td>${esc(s.reg)}</td><td><span class="name" data-v="${s.id}" tabindex="0">${esc(s.name)}</span></td>
+ <td><span class="tag ${cls[st]}">${st}</span></td>
+ <td>${r.file?`<input type="date" class="dt" data-id="${s.id}" value="${r.date}">`:"–"}</td>
+ <td>${r.file?`<button class="mini" data-o="${s.id}">${esc(r.fname.length>16?r.fname.slice(0,14)+"…":r.fname)}</button> <button class="mini" data-x="${s.id}" aria-label="Remove file">✕</button> <button class="mini" data-a="${s.id}">AI mark</button>`:`<button class="mini" data-u="${s.id}">Upload</button>`}</td>
+ <td><input class="sc" type="number" min="0" max="10" step="0.5" data-s="${s.id}" value="${r.score??""}"></td>
+ <td><input class="rm" data-r="${s.id}" value="${esc(r.remark||"")}" placeholder="Add remark"></td></tr>`}).join(""):`<tr><td colspan="7" class="empty">${S.students.length?"No students match.":"No students yet. Click Add students and paste your class list."}</td></tr>`}
+function rec(id){return S.rec[key(id,wk)]??=({date:iso(new Date()),file:false,fname:"",score:"",remark:""})}
+let upId=null;
+document.addEventListener("click",async e=>{const t=e.target.closest("[data-u],[data-o],[data-x],[data-v],[data-a]");if(!t)return;const d=t.dataset;
+ if(d.u){upId=d.u;$("#up").value="";$("#up").click()}
+ if(d.o){const b=await idb("get",key(d.o,wk));if(b)window.open(URL.createObjectURL(b))}
+ if(d.x&&confirm("Remove this file?")){await idb("del",key(d.x,wk));rec(d.x).file=false;rec(d.x).fname="";save();render()}
+ if(d.v)view(d.v);
+ if(d.a){t.disabled=true;t.textContent="Checking…";try{await assess(d.a)}catch(err){alert("AI check failed: "+err.message)}render()}});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset?.v)view(e.target.dataset.v)});
+$("#up").onchange=async e=>{const f=e.target.files[0];if(!f)return;await idb("put",key(upId,wk),f);const r=rec(upId);r.file=true;r.fname=f.name;r.date=iso(new Date());save();render()};
+document.addEventListener("change",e=>{const d=e.target.dataset;if(d.id){rec(d.id).date=e.target.value}else if(d.s){let v=e.target.value;if(v!==""&&(v<0||v>10)){alert("Score must be between 0 and 10");e.target.value="";v=""}rec(d.s).score=v}else if(d.r){rec(d.r).remark=e.target.value}else return;save();render()});
+function view(id){const s=S.students.find(x=>x.id==id);
+ const weeks=[...new Set([wk,...Object.keys(S.rec).filter(k=>k.startsWith(id+"|")).map(k=>k.split("|")[1])])].sort().reverse();
+ const sc=weeks.map(w=>S.rec[key(id,w)]?.score).filter(v=>v!==""&&v!=null).map(Number);
+ const sub=weeks.filter(w=>S.rec[key(id,w)]?.file).length;
+ $("#dt").textContent=s.name+" ("+s.reg+")";
+ $("#dbody").innerHTML=`<div class="sub">Submitted ${sub} of ${weeks.length} weeks &nbsp;|&nbsp; Average score ${sc.length?(sc.reduce((a,b)=>a+b,0)/sc.length).toFixed(1):"–"} / 10</div><div class="prog"><i style="width:${weeks.length?sub/weeks.length*100:0}%"></i></div>
+ <div class="tw"><table style="min-width:0"><thead><tr><th>Week of</th><th>Status</th><th>Submitted</th><th>Score</th><th>Remarks</th></tr></thead><tbody>${weeks.map(w=>{const r=S.rec[key(id,w)]||{};const st=status(id,w);return `<tr><td>${fmt(w)}</td><td><span class="tag ${cls[st]}">${st}</span></td><td>${r.file?fmt(r.date):"–"}</td><td>${r.score??"–"}</td><td>${esc(r.remark||"")}</td></tr>`}).join("")}</tbody></table></div>
+ <p><button id="del" style="color:var(--bad)">Delete student</button></p>`;
+ $("#del").onclick=()=>{if(confirm("Delete "+s.name+" and all their records?")){S.students=S.students.filter(x=>x.id!=id);Object.keys(S.rec).filter(k=>k.startsWith(id+"|")).forEach(k=>{delete S.rec[k];idb("del",k)});save();$("#dlg").close();render()}};
+ $("#dlg").showModal()}
+$("#dx").onclick=()=>$("#dlg").close();
+$("#addBtn").onclick=()=>{$("#dt").textContent="Add students";$("#dbody").innerHTML=`<p class="sub">One student per line: register number, name. You can paste all 90 from Excel (two columns).</p><textarea id="ta" placeholder="21CS001, Anitha K&#10;21CS002, Rahul S"></textarea><p><button class="p" id="sv">Save students</button></p>`;
+ $("#sv").onclick=()=>{let n=0;$("#ta").value.split("\n").forEach(l=>{const p=l.split(/[,\t]/).map(x=>x.trim());if(p.length>=2&&p[0]&&p[1]&&!S.students.some(s=>s.reg===p[0])){S.students.push({id:Date.now()+""+n++,reg:p[0],name:p.slice(1).join(" ")})}});save();$("#dlg").close();render()};$("#dlg").showModal()};
+$("#prev").onclick=()=>{wk=iso(add(new Date(wk+"T12:00"),-7));render()};
+$("#next").onclick=()=>{wk=iso(add(new Date(wk+"T12:00"),7));render()};
+$("#today").onclick=()=>{wk=iso(monday(new Date()));render()};
+$("#q").oninput=render;$("#f").onchange=render;
+const dl=(n,t,m)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click()};
+$("#csvBtn").onclick=()=>{const rows=[["Reg no","Student","Week of","Status","Submitted on","Score","Remarks"]];S.students.forEach(s=>{const r=S.rec[key(s.id,wk)]||{};rows.push([s.reg,s.name,wk,status(s.id,wk),r.file?r.date:"",r.score??"",r.remark||""])});dl("progress-"+wk+".csv",rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n"),"text/csv")};
+$("#bkBtn").onclick=()=>dl("tracker-backup-"+iso(new Date())+".json",JSON.stringify(S),"application/json");
+$("#rsBtn").onclick=()=>$("#rsFile").click();
+$("#rsFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d.students||!d.rec)throw 0;if(confirm("Replace current data with this backup?")){S=d;save();render()}}catch{alert("This is not a valid backup file.")}};
+
+// ---- AI assessment ----
+const DEF_RUBRIC="Assess this weekly college project progress submission. Judge: (1) clarity and readability, (2) amount of real work shown this week, (3) technical quality/correctness, (4) completeness (diagrams, results, documentation). Be fair and strict; blank, unrelated or copied-looking work gets a low score.";
+const cfg=()=>JSON.parse(localStorage.getItem("ppt-ai")||"{}");
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(",")[1]);f.readAsDataURL(b)});
+async function assess(id){
+ const c=cfg();if(!c.key)throw new Error("Add your API key in AI settings first.");
+ const r=S.rec[key(id,wk)];if(!r||!r.file)throw new Error("No file uploaded.");
+ const blob=await idb("get",key(id,wk));const pdf=blob.type==="application/pdf"||/\.pdf$/i.test(r.fname);
+ const mt=pdf?"application/pdf":blob.type;
+ if(!pdf&&!/^image\/(jpeg|png|gif|webp)$/.test(mt))throw new Error("Only PDF, JPG, PNG, GIF or WEBP can be checked.");
+ const prompt=`${c.rubric||DEF_RUBRIC}\n${c.topic?"Project topic: "+c.topic+"\n":""}Week starting ${wk}.\nReply with ONLY JSON: {"score": <number 0-10, steps of 0.5>, "feedback": "<max 30 words: main strength and main gap>"}`;
+ const data=await b64(blob);let t;
+ if(c.provider==="anthropic"){
+  const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":c.key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+   body:JSON.stringify({model:c.model||"claude-sonnet-5-5",max_tokens:400,messages:[{role:"user",content:[{type:pdf?"document":"image",source:{type:"base64",media_type:mt,data}},{type:"text",text:prompt}]}]})});
+  const j=await res.json();if(!res.ok)throw new Error(j.error?.message||res.status);
+  t=j.content.map(x=>x.text||"").join("");
+ }else{
+  const mdl=c.model||"gemini-flash-latest";let res,j;
+  for(let i=0;i<2;i++){res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent`,{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":c.key},
+   body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:mt,data}},{text:prompt}]}],generationConfig:{responseMimeType:"application/json"}})});
+   j=await res.json();if(res.status!==429)break;await new Promise(r=>setTimeout(r,30000))}
+  if(!res.ok)throw new Error(j.error?.message||res.status);
+  t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||"").join("");
+ }const m=JSON.parse(t.slice(t.indexOf("{"),t.lastIndexOf("}")+1));
+ r.score=Math.max(0,Math.min(10,Number(m.score)));r.remark="AI: "+m.feedback;save();
+}
+$("#aiAll").onclick=async()=>{const ids=S.students.filter(s=>S.rec[key(s.id,wk)]?.file&&(S.rec[key(s.id,wk)].score===""||S.rec[key(s.id,wk)].score==null)).map(s=>s.id);
+ if(!ids.length)return alert("No unmarked submissions for this week.");if(!confirm("AI will check "+ids.length+" unmarked submissions. Continue?"))return;
+ let n=0,bad=0;for(const id of ids){$("#aiMsg").textContent=`Checking ${++n} of ${ids.length}…`;try{await assess(id);if(cfg().provider!=="anthropic")await new Promise(r=>setTimeout(r,5000))}catch(e){bad++;if(/key|auth/i.test(e.message)){alert(e.message);break}}render()}
+ $("#aiMsg").textContent=`Done. ${bad?bad+" failed, retry with AI mark.":"All marked."}`;render()};
+$("#setBtn").onclick=()=>{const c=cfg();$("#dt").textContent="AI settings";
+ $("#dbody").innerHTML=`<p class="sub">Free option: get a Gemini key at aistudio.google.com/apikey. The key is stored only in this browser.</p>
+ <p>AI provider<br><select id="cp"><option value="gemini" ${c.provider!=="anthropic"?"selected":""}>Google Gemini (free tier)</option><option value="anthropic" ${c.provider==="anthropic"?"selected":""}>Anthropic Claude (paid)</option></select></p>
+ <p>Model name (leave empty for default)<br><input id="cm" style="width:100%" value="${esc(c.model||"")}" placeholder="gemini-flash-latest"></p>
+ <p>API key<br><input id="ck" type="password" style="width:100%" value="${esc(c.key||"")}"></p>
+ <p>Project topic (optional)<br><input id="ct" style="width:100%" value="${esc(c.topic||"")}"></p>
+ <p>Marking instructions<br><textarea id="cr" style="height:130px">${esc(c.rubric||DEF_RUBRIC)}</textarea></p>
+ <p><button class="p" id="cs">Save</button></p>`;
+ $("#cs").onclick=()=>{localStorage.setItem("ppt-ai",JSON.stringify({provider:$("#cp").value,model:$("#cm").value.trim(),key:$("#ck").value.trim(),topic:$("#ct").value.trim(),rubric:$("#cr").value.trim()}));$("#dlg").close()};$("#dlg").showModal()};
+render();
+</script></body></html>
